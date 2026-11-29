@@ -33,6 +33,9 @@ namespace {
 std::atomic<WheelInput*> wheel{nullptr};
 std::atomic<bool> started{false};
 std::atomic<bool> ready{false};
+std::atomic<HANDLE> stopEvent{nullptr};
+std::atomic<HANDLE> stoppedEvent{nullptr};
+std::atomic<DWORD> wheelThreadId{0};
 // When the wheel thread started; titles ask for a wheel during the first seconds after that.
 std::atomic<std::int64_t> startedAt{0};
 std::atomic<bool> wheelOpened{false};
@@ -210,6 +213,7 @@ WheelForces DecodeForces(int fallbackSpring) {
 // Wheels are read here rather than by the window's controller code, because the window may come
 // from another renderer (shadGT) that only reads gamepads. SDL's joystick API stays on this thread.
 void wheelThread() {
+    wheelThreadId.store(GetCurrentThreadId(), std::memory_order_release);
     // Gamepads belong to the window's controller code: keep SDL away from their HID handles.
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
@@ -219,16 +223,21 @@ void wheelThread() {
     } catch (const std::exception& error) {
         APS5_LOG_ERR("Pad: wheel settings ignored: %s", error.what());
     }
-    static WheelInput input(config);
-    wheel.store(&input);
+    // FIX-RT-069: allocated intentionally without static atexit teardown so DirectInput handles
+    // are always closed on this thread via Shutdown(), while concurrent callers before
+    // TerminateProcess never touch destroyed mutexes.
+    auto* input = new WheelInput(config);
+    wheel.store(input, std::memory_order_release);
+    const HANDLE stop = stopEvent.load(std::memory_order_acquire);
     for (;;) {
+        if (stop != nullptr && WaitForSingleObject(stop, 0) == WAIT_OBJECT_0) break;
         SDL_PumpEvents();
         SDL_Event event;
-        while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_JOYDEVICEADDED, SDL_JOYDEVICEREMOVED) > 0) input.HandleEvent(event);
+        while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_JOYDEVICEADDED, SDL_JOYDEVICEREMOVED) > 0) input->HandleEvent(event);
         SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
         if (Pad::Wheel().IsT300()) {
             std::lock_guard lock(forceMutex);
-            const auto device = input.AttachedWheel();
+            const auto device = input->AttachedWheel();
             if (device != t300Device) {
                 t300 = {};
                 t300Device = device;
@@ -241,12 +250,20 @@ void wheelThread() {
                 t300.StopAll();
                 t300LastActivity = 0;
             }
-            input.SetForces(T300Forces(now), false);
+            input->SetForces(T300Forces(now), false);
         }
-        input.Update();
-        ready.store(true);
-        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        input->Update();
+        ready.store(true, std::memory_order_release);
+        if (stop != nullptr) {
+            if (WaitForSingleObject(stop, 4) == WAIT_OBJECT_0) break;
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        }
     }
+    wheel.store(nullptr, std::memory_order_release);
+    ready.store(false, std::memory_order_release);
+    input->Shutdown();
+    if (const HANDLE done = stoppedEvent.load(std::memory_order_acquire)) SetEvent(done);
 }
 }
 
@@ -254,8 +271,22 @@ namespace Pad {
 
 void StartWheel() {
     if (started.exchange(true)) return;
+    stopEvent.store(CreateEventW(nullptr, TRUE, FALSE, nullptr), std::memory_order_release);
+    stoppedEvent.store(CreateEventW(nullptr, TRUE, FALSE, nullptr), std::memory_order_release);
     startedAt.store(std::chrono::steady_clock::now().time_since_epoch().count());
     std::thread(wheelThread).detach();
+}
+
+// FIX-RT-069: wakes the wheel thread to stop force feedback and release DirectInput handles
+// before TerminateProcess ends the game without running DLL cleanup.
+void StopWheel() {
+    if (!started.load(std::memory_order_acquire)) return;
+    const HANDLE stop = stopEvent.load(std::memory_order_acquire);
+    const HANDLE done = stoppedEvent.load(std::memory_order_acquire);
+    if (stop == nullptr || done == nullptr) return;
+    SetEvent(stop);
+    if (GetCurrentThreadId() == wheelThreadId.load(std::memory_order_acquire)) return;
+    WaitForSingleObject(done, 1000);
 }
 
 void ApplyWheel(PadInputState& state) {
@@ -290,6 +321,10 @@ void ApplyWheel(PadInputState& state) {
     }
     state.touchLeft = state.touchLeft || fromWheel.touchLeft;
     state.touchRight = state.touchRight || fromWheel.touchRight;
+}
+
+extern "C" void PadStopWheel_nid_postfix() {
+    Pad::StopWheel();
 }
 
 void SetWheelOpened(bool opened) {

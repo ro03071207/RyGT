@@ -189,6 +189,7 @@ void RunWindowThread() {
     for (int slot = 0; slot < 4; ++slot) {
         (*controllers)[slot]->SetTriggerFeedback(released, released, 0, 0);
     }
+    Ryty::StopWheelInput(); // FIX-RT-069
     std::this_thread::sleep_for(std::chrono::milliseconds(50)); // Flush queued HID releases.
     try {
         if (Vulkan::SaveDriverCacheAtExit())

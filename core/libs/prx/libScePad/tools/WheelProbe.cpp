@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -85,9 +86,10 @@ void Rescan() {
 }
 
 int main(int argc, char** argv) {
+    const bool releaseOnly = argc > 1 && std::strcmp(argv[1], "--release") == 0;
 #ifdef _WIN32
     HANDLE parent = nullptr;
-    if (argc > 1) parent = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(std::strtoul(argv[1], nullptr, 10)));
+    if (argc > 1 && !releaseOnly) parent = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(std::strtoul(argv[1], nullptr, 10)));
 #else
     (void)argc;
     (void)argv;
@@ -99,6 +101,16 @@ int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_JOYSTICK) != 0) {
         std::printf("error %s\n", SDL_GetError());
         return 1;
+    }
+    if (releaseOnly) {
+        // FIX-RT-069: opening each wheel as a plain DirectInput joystick sends DISFFC_RESET and
+        // restores DIPROPAUTOCENTER_ON, releasing wheels left captured after an abnormal kill.
+        for (int index = 0; index < SDL_NumJoysticks(); ++index) {
+            if (!IsWheel(index)) continue;
+            if (SDL_Joystick* joystick = SDL_JoystickOpen(index)) SDL_JoystickClose(joystick);
+        }
+        SDL_Quit();
+        return 0;
     }
     // Haptics, best-effort: SDL_HapticOpenFromJoystick only sees devices the haptic subsystem
     // has enumerated, and it does not initialize it itself. If this fails every device below

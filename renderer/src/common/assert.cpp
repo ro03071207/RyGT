@@ -65,6 +65,14 @@ void assert_fail_impl() {
         std::fflush(stderr);
         Common::Log::Flush();
     }
+    // FIX-RT-069: release any captured wheel and active torque before TerminateProcess.
+    if (HMODULE pad = GetModuleHandleA("libScePad.prx")) {
+        using StopWheelFn = void (*)();
+        if (const auto stop_wheel =
+                reinterpret_cast<StopWheelFn>(GetProcAddress(pad, "HBI7hOnPxP0"))) {
+            stop_wheel();
+        }
+    }
 #endif
     std::this_thread::sleep_for(std::chrono::milliseconds{200});
     Common::Log::Flush();

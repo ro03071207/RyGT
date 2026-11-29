@@ -9,6 +9,10 @@ namespace Ryty {
 /// Forwards shadGT's controller state (keyboard bindings and gamepads) to Ryty's libScePad.
 void StartInputBridge();
 
+/// FIX-RT-069: stops wheel force feedback and releases DirectInput wheel handles in libScePad
+/// before TerminateProcess ends the game without DLL teardown.
+void StopWheelInput();
+
 /// Applies the launcher's controller port choices; call before the window opens controllers.
 void InstallControllerPorts();
 

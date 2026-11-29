@@ -69,6 +69,9 @@ public:
     // Called from any thread; the forces are played on the wheel by the next Update.
     void SetForces(const WheelForces& forces);
     void SetForces(const WheelForces& forces, bool drivingCommand);
+    // FIX-RT-069: stops force-feedback effects, releases DirectInput handles and quits SDL
+    // joystick/haptic subsystems on the wheel thread before TerminateProcess skips destructors.
+    void Shutdown();
 
 private:
     struct Device {
@@ -153,6 +156,7 @@ private:
     std::chrono::steady_clock::time_point lastDriveCommand{}, nextCheck{};
     std::atomic<bool> gameControllerWheel{false};
     int springStrength = 30;
+    bool shutDown = false;
 };
 
 #endif

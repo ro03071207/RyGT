@@ -130,7 +130,19 @@ WheelInput::WheelInput(const Pad::InputConfig& config)
 }
 
 WheelInput::~WheelInput() {
+    Shutdown();
+}
+
+void WheelInput::Shutdown() {
+    if (shutDown) return;
+    shutDown = true;
     while (!devices.empty()) close(devices.back()->instanceId);
+    active.clear();
+    {
+        std::lock_guard lock(sampleMutex);
+        sample = {};
+    }
+    SDL_QuitSubSystem(SDL_INIT_HAPTIC | SDL_INIT_JOYSTICK);
 }
 
 bool WheelInput::IsWheel(int deviceIndex) {
@@ -242,15 +254,31 @@ void WheelInput::close(SDL_JoystickID instanceId) {
     if (it == devices.end()) return;
     Device& device = **it;
     PAD_WHEEL_LOG("Pad: disconnected %s", device.name.c_str());
-    if (device.haptic != nullptr) {
+    const bool hadHaptic = device.haptic != nullptr;
+    int resetIndex = -1;
+    if (hadHaptic) {
+        const int count = SDL_NumJoysticks();
+        for (int index = 0; index < count; ++index) {
+            if (SDL_JoystickGetDeviceInstanceID(index) == instanceId) {
+                resetIndex = index;
+                break;
+            }
+        }
+        SDL_HapticStopAll(device.haptic);
         for (const int effect : {device.springEffect, device.constantEffect, device.gameSpringEffect, device.damperEffect, device.frictionEffect}) {
             if (effect >= 0) SDL_HapticDestroyEffect(device.haptic, effect);
         }
         SDL_HapticClose(device.haptic);
     }
     SDL_JoystickClose(device.joystick);
+    if (hadHaptic && resetIndex >= 0) {
+        // FIX-RT-069: SDL_HapticOpenFromJoystick disables DirectInput autocenter and acquires the
+        // wheel exclusively, while SDL_HapticClose only unacquires. Reopening as a plain joystick
+        // sends DISFFC_RESET and restores DIPROPAUTOCENTER_ON before releasing the handle.
+        if (SDL_Joystick* reset = SDL_JoystickOpen(resetIndex)) SDL_JoystickClose(reset);
+    }
     devices.erase(it);
-    rebuild();
+    if (!shutDown) rebuild();
 }
 
 WheelInput::Device* WheelInput::primary() const {

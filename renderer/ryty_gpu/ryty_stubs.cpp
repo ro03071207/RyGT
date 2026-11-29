@@ -52,6 +52,18 @@ static void (*g_overlay_draw)() = nullptr;
 void SetOverlayDraw(void (*draw)()) {
     g_overlay_draw = draw;
 }
+
+void StopWheelInput() {
+    // FIX-RT-069: PadStopWheel ("HBI7hOnPxP0") wakes libScePad's wheel thread so it stops active
+    // force-feedback effects and resets DirectInput before TerminateProcess skips destructors.
+    if (HMODULE pad = GetModuleHandleA("libScePad.prx")) {
+        using StopWheelFn = void (*)();
+        if (const auto stop_wheel =
+                reinterpret_cast<StopWheelFn>(GetProcAddress(pad, "HBI7hOnPxP0"))) {
+            stop_wheel();
+        }
+    }
+}
 } // namespace Ryty
 
 namespace Core {
@@ -134,6 +146,7 @@ Emulator::Emulator() : memory{}, controllers{}, linker{} {
 Emulator::~Emulator() = default;
 
 void Emulator::Shutdown() {
+    Ryty::StopWheelInput(); // FIX-RT-069
     // Skip DLL_PROCESS_DETACH: the GPU driver's teardown can deadlock when the exit starts here.
     TerminateProcess(GetCurrentProcess(), 0);
 }

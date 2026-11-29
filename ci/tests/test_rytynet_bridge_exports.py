@@ -52,7 +52,36 @@ class BridgeExportTests(unittest.TestCase):
             self.assertNotEqual(subprocess.run([str(patcher), 'libRytyNet', '--preserve-prefix'],
                                                capture_output=True).returncode, 0)
 
+    def test_pad_stop_wheel_nid_matches_host_callers(self):
+        # FIX-RT-069: renderer and libc crash paths look up PadStopWheel by its patched NID.
+        expected_nid = 'HBI7hOnPxP0'
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            patcher = root / ('patcher.exe' if os.name == 'nt' else 'patcher')
+            subprocess.run(['g++', '-std=c++20', '-I' + str(NID / 'include'),
+                            *(str(NID / 'src' / name) for name in SOURCES),
+                            '-o', str(patcher)], check=True, capture_output=True)
+            fixture = root / 'pad.cpp'
+            fixture.write_text('extern "C" void PadStopWheel_nid_postfix() {}\n')
+            module = root / ('pad.dll' if os.name == 'nt' else 'pad.so')
+            subprocess.run(['g++', '-shared', '-fPIC', str(fixture), '-o', str(module)],
+                           check=True, capture_output=True)
+            subprocess.run([str(patcher), 'libScePad', str(module)], check=True, capture_output=True)
+            if os.name == 'nt':
+                output = subprocess.run(['objdump', '-p', str(module)], check=True,
+                                        capture_output=True, text=True).stdout
+                table = output.split('[Ordinal/Name Pointer] Table', 1)[1].split('The Function Table', 1)[0]
+                exported = set(re.findall(r'^\s*\[\s*\d+\].*?\s([^\s]+)\s*$', table, re.M))
+            else:
+                output = subprocess.run(['nm', '-D', '-g', '--defined-only', str(module)], check=True,
+                                        capture_output=True, text=True).stdout
+                exported = {line.split()[-1] for line in output.splitlines() if line.split()}
+            self.assertIn(expected_nid, exported)
+            for caller in ('renderer/ryty_gpu/ryty_stubs.cpp',
+                           'renderer/src/common/assert.cpp',
+                           'core/libs/prx/libc/src/specifics/windows/CrashReport.cpp'):
+                self.assertIn(f'"{expected_nid}"', (ROOT / caller).read_text(encoding='utf-8'))
+
 
 if __name__ == '__main__':
     unittest.main()
-

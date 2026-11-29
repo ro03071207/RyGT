@@ -78,6 +78,7 @@ struct WheelState;
 namespace Pad {
 // Racing wheels and other joysticks, read on their own thread (WheelBridge.cpp).
 void StartWheel();
+void StopWheel();
 void ApplyWheel(PadInputState& state);
 WheelState ReadWheel();
 // The wheel position (-32768..32767) as the game expects it: scaled from the configured rotation
@@ -145,6 +146,7 @@ extern "C" bool PadFetchOutput_nid_postfix(std::uint32_t* seenSequence, PadOutpu
 extern "C" void PadPublishInputSlot_nid_postfix(int slot, const PadInputState& input);
 extern "C" bool PadFetchOutputSlot_nid_postfix(int slot, std::uint32_t* seenSequence, PadOutputState* out);
 extern "C" void PadSetConnectedSlots_nid_postfix(std::uint32_t mask);
+extern "C" void PadStopWheel_nid_postfix();
 
 // DIAG-RT-039: a wheel log line, on stderr while RYGT_WHEEL_LOG is on (APS5_LOG_* from General.hpp).
 #define PAD_WHEEL_LOG(fmt, ...) (Pad::WheelLog() ? APS5_LOG_ERR(fmt, __VA_ARGS__) : APS5_LOG_OUT(fmt, __VA_ARGS__))
