@@ -494,10 +494,20 @@ void WindowSDL::OnKeyboardMouseInput(const SDL_Event* event) {
                             event->type == SDL_EVENT_MOUSE_WHEEL;
     Input::InputEvent input_event = Input::InputBinding::GetInputEventFromSDLEvent(*event);
 
-    // if it's a wheel event, make a timer that turns it off after a set time
-    if (event->type == SDL_EVENT_MOUSE_WHEEL) {
-        const SDL_Event* copy = new SDL_Event(*event);
-        SDL_AddTimer(33, wheelOffCallback, (void*)copy);
+    // if it's a wheel event, make a timer that turns it off after a set time;
+    // keep the direction held until the latest overlapping tick's timer expires
+    if (event->type == SDL_EVENT_MOUSE_WHEEL && input_event.input.sdl_id != SDL_UNMAPPED) {
+        auto* copy = new SDL_Event(*event);
+        if (SDL_AddTimer(Input::mouse_wheel_hold_ms, wheelOffCallback, copy) != 0) {
+            ++active_wheel_timers[input_event.input.sdl_id];
+        } else {
+            delete copy;
+        }
+    } else if (event->type == SDL_EVENT_MOUSE_WHEEL_OFF) {
+        if (auto it = active_wheel_timers.find(input_event.input.sdl_id);
+            it != active_wheel_timers.end() && it->second > 0 && --it->second > 0) {
+            return;
+        }
     }
 
     // add/remove it from the list

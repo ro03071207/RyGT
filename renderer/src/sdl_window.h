@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <map>
 #include <span>
 #include <string>
 
@@ -93,6 +94,7 @@ private:
     SDL_Window* window{};
     bool is_shown{};
     bool is_open{true};
+    std::map<u32, u32> active_wheel_timers{};
 };
 
 void SetWindowIcon(SDL_Window* window, const std::vector<u8>& png);
