@@ -320,7 +320,7 @@ namespace RyGT
                 foreach (var line in File.ReadAllLines(path))
                 {
                     string output, input;
-                    if (Parse(line, out output, out input) && !IsManaged(output)) kept.Add(line.Trim());
+                    if (Parse(line, out output, out input) && (!IsManaged(output) || Bindings.IsMouseInput(input))) kept.Add(line.Trim());
                 }
                 if (kept.Count > 0)
                 {

@@ -38,7 +38,7 @@ namespace RyGT
             "grave", "minus", "equals", "lbracket", "rbracket", "backslash", "semicolon", "apostrophe", "comma", "period", "slash"
         };
 
-        static readonly string[] MouseInputs = { "leftbutton", "middlebutton", "rightbutton", "mousewheelup", "mousewheeldown" };
+        static readonly string[] MouseInputs = { "leftbutton", "middlebutton", "rightbutton", "sidebuttonback", "sidebuttonforward", "mousewheelup", "mousewheeldown", "mousewheelleft", "mousewheelright" };
 
         public static readonly Row[] Rows =
         {
@@ -139,7 +139,7 @@ namespace RyGT
             return Rows.Any(r => r.Output == output) || output == "analog_deadzone";
         }
 
-        static bool IsMouseInput(string input)
+        internal static bool IsMouseInput(string input)
         {
             int colon = input.IndexOf(':');
             if (colon >= 0) input = input.Substring(0, colon);
