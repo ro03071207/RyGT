@@ -196,6 +196,7 @@ void RunWindowThread() {
     for (int slot = 0; slot < 4; ++slot) {
         (*controllers)[slot]->SetTriggerFeedback(released, released, 0, 0);
     }
+    Ryty::StopWheelInput(); // FIX-RT-069
     std::this_thread::sleep_for(std::chrono::milliseconds(50)); // Flush queued HID releases.
     // FIX-SGT-362: libScePad's PadStopWheelForces (FIX-RT-156) closes the wheels, found by its
     // export name like PadSetRaceViewFov. Under Wine a force left playing outlived the game until

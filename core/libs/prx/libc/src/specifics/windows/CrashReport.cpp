@@ -695,6 +695,15 @@ LONG WINAPI ReportCrash(EXCEPTION_POINTERS* info) {
     // holds the run folder's files for minutes. APS5_CRASH_SEARCH keeps the previous behaviour.
     // APS5_CRASH_PAUSE=<seconds> keeps the faulting process alive that long so its memory can be
     // inspected from outside.
+    if (std::getenv("APS5_CRASH_SEARCH") == nullptr) {
+        // FIX-RT-069: stop wheel force feedback and release DirectInput handles before terminating.
+        if (HMODULE pad = GetModuleHandleA("libScePad.prx")) {
+            using StopWheelFn = void (*)();
+            if (const auto stopWheel = reinterpret_cast<StopWheelFn>(GetProcAddress(pad, "HBI7hOnPxP0"))) {
+                stopWheel();
+            }
+        }
+    }
     if (const char* pause = std::getenv("APS5_CRASH_PAUSE")) {
         Report("  pausing %s s for inspection (pid %lu)\n", pause, GetCurrentProcessId());
         std::fflush(stderr);
